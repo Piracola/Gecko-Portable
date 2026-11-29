@@ -44,21 +44,21 @@ jobs:
       - name: 构建
         run: cargo build --release --locked -p gecko-builder
 
+      # 用 pwsh 而不是 bash+zip：windows runner 的 git-bash 里没有 zip 命令，
+      # pwsh 两个平台都在，Compress-Archive 的产物结构也一样。
       - name: 打包
-        shell: bash
+        shell: pwsh
         run: |
-          set -euo pipefail
-          staging="dist/gecko-builder"
-          mkdir -p "$staging"
-          cp "target/release/${{ matrix.binary }}" "$staging/"
-          (cd dist && zip -qr "../${{ matrix.archive }}" gecko-builder)
+          New-Item -ItemType Directory -Force -Path dist/gecko-builder | Out-Null
+          Copy-Item "target/release/${{ matrix.binary }}" dist/gecko-builder/
+          Compress-Archive -Path dist/gecko-builder -DestinationPath "${{ matrix.archive }}" -Force
 
       - name: 记录校验和
-        shell: bash
+        shell: pwsh
         run: |
-          set -euo pipefail
-          sha256sum "${{ matrix.archive }}" > "${{ matrix.archive }}.sha256"
-          cat "${{ matrix.archive }}.sha256"
+          $hash = (Get-FileHash "${{ matrix.archive }}" -Algorithm SHA256).Hash.ToLower()
+          "$hash  ${{ matrix.archive }}" | Set-Content "${{ matrix.archive }}.sha256"
+          Get-Content "${{ matrix.archive }}.sha256"
 
       - uses: actions/upload-artifact@v4
         with:
