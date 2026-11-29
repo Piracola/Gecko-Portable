@@ -102,8 +102,8 @@ fn manifest_verifies_the_vendored_binaries() {
     )
     .expect("verifying the shipped manifest");
     // 数个数会随 libportable 往 bin/ 多塞一个文件就失效，认名字才守得住「清单覆盖了
-    // 真正随包发出去的东西」这条意图。`bin/` 里的 portable32.dll、upcheck32.exe 和
-    // LICENSE-libportable.txt 不在清单里，也就是从来没被校验过。
+    // 真正随包发出去的东西」这条意图。`bin/` 里唯一不在清单里的是
+    // `LICENSE-libportable.txt`——它随包发出去，但从来没被校验过。
     let mut names = verified.file_names.clone();
     names.sort();
     assert_eq!(
