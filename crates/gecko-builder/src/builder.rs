@@ -72,9 +72,9 @@ fn absolute(path: &Path) -> PathBuf {
     tools::normalize_path(&joined)
 }
 
-/// `bin/` 的默认位置：先看可执行文件旁边（自包含引擎包就是 exe + bin/ 平铺），
-/// 再回落到 cargo 布局，本地 `cargo run` 和 CI 里下载的引擎包都能直接用。
-fn default_bin_dir() -> PathBuf {
+/// `bin/` 的默认位置：先看可执行文件旁边（万一有人把 `bin/` 和 exe 放一起），
+/// 再回落到 cargo 布局。仓库里的常规用法是显式传 `--bin-dir`，这里只是兜底。
+pub fn default_bin_dir() -> PathBuf {
     let mut candidates = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {

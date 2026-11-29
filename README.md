@@ -93,12 +93,12 @@ Firefox 系和 Chromium 系各有一个构建核心，两个仓库独立维护�
 </div>
 
 <!-- 徽标定义：中文标签需 percent-encode，否则 shields.io 无法解析。 -->
-[badge-validate]: https://img.shields.io/github/actions/workflow/status/Piracola/Gecko-Portable/validate.yml?branch=main&style=flat-square&color=2ea043&label=%E8%87%AA%E6%A3%80
+[badge-validate]: https://img.shields.io/github/actions/workflow/status/Piracola/Gecko-Portable/engine-ci.yml?branch=main&style=flat-square&color=2ea043&label=%E8%87%AA%E6%A3%80
 [badge-sync]: https://img.shields.io/github/actions/workflow/status/Piracola/Gecko-Portable/sync-libportable.yml?branch=main&style=flat-square&color=2f81f7&label=libportable%20%E5%90%8C%E6%AD%A5
 [badge-libportable]: https://img.shields.io/badge/libportable-v9.0.10-blue?style=flat-square
 [badge-license]: https://img.shields.io/github/license/Piracola/Gecko-Portable?style=flat-square&color=6e7681&label=%E8%AE%B8%E5%8F%AF%E8%AF%81
 
-[link-validate]: https://github.com/Piracola/Gecko-Portable/actions/workflows/validate.yml
+[link-validate]: https://github.com/Piracola/Gecko-Portable/actions/workflows/engine-ci.yml
 [link-sync]: https://github.com/Piracola/Gecko-Portable/actions/workflows/sync-libportable.yml
 [link-libportable]: https://github.com/adonais/libportable/releases/tag/v9.0.10
 [link-license]: https://github.com/Piracola/Gecko-Portable/blob/main/LICENSE

@@ -46,10 +46,12 @@ pub struct SyncOptions {
 }
 
 pub fn run(options: &SyncOptions) -> Result<()> {
+    // 默认落在仓库里的 bin/，不是 CWD 里就地新建一个：在任意子目录跑一次
+    // sync-libportable 就会生出一份只有一半记录的清单，之后 --check 永远报有新版本。
     let bin_dir = options
         .bin_dir
         .clone()
-        .unwrap_or_else(|| PathBuf::from("bin"));
+        .unwrap_or_else(crate::builder::default_bin_dir);
     let release = fetch_release(options.tag.as_deref())?;
     let asset = http::find_asset(&release, RELEASE_ASSET)?;
     let release_tag = http::require_str(&release, "tag_name", "release")?.to_string();
@@ -142,10 +144,13 @@ fn sync(
     options: &SyncOptions,
     bin_dir: &Path,
 ) -> Result<()> {
-    let workspace = options
-        .workspace
-        .clone()
-        .unwrap_or_else(|| PathBuf::from("temp_libportable"));
+    // 暂存目录跟着 bin/ 的父目录走（也就是仓库根），同样不依赖 CWD。
+    let workspace = options.workspace.clone().unwrap_or_else(|| {
+        bin_dir
+            .parent()
+            .map(|parent| parent.join("temp_libportable"))
+            .unwrap_or_else(|| PathBuf::from("temp_libportable"))
+    });
     fs::create_dir_all(&workspace).with_context(|| format!("creating {}", workspace.display()))?;
 
     let archive = workspace.join(RELEASE_ASSET);

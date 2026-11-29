@@ -102,5 +102,7 @@ windows 做发布构建）。
   或引擎行为，要么重打 `engine-v*`，要么把默认值一起改——否则子仓库跑的还是老代码。
   重打同名标签是允许的（`git push -f origin engine-v1`），但那样就失去「钉住就不变」的意义，
   只在修紧急 bug 时这么干。
-- `sync-libportable` 会重写 `bin/manifest.json`。它写出的字节与旧 Python 版逐字段一致，
-  但 `_comment` 里的重建命令已改成 `gecko-builder sync-libportable --tag <tag>`。
+- `sync-libportable` 会重写 `bin/manifest.json`：字段名、来源信息、每个文件的摘要都与旧 Python 版一致，
+  只有 `files` 里的**键序**不同（serde 的 `BTreeMap` 按字母序，旧的按 `VENDORED_FILES` 顺序）。
+  所以第一次真同步会产生一次纯重排 diff，那不是回归。`_comment` 里的重建命令已改成
+  `gecko-builder sync-libportable --tag <tag>`。

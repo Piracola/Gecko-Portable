@@ -92,12 +92,12 @@ The binaries under `bin/` come from [libportable][link-libportable] and are cove
 
 </div>
 
-[badge-validate]: https://img.shields.io/github/actions/workflow/status/Piracola/Gecko-Portable/validate.yml?branch=main&style=flat-square&color=2ea043&label=Validate
+[badge-validate]: https://img.shields.io/github/actions/workflow/status/Piracola/Gecko-Portable/engine-ci.yml?branch=main&style=flat-square&color=2ea043&label=Validate
 [badge-sync]: https://img.shields.io/github/actions/workflow/status/Piracola/Gecko-Portable/sync-libportable.yml?branch=main&style=flat-square&color=2f81f7&label=libportable%20sync
 [badge-libportable]: https://img.shields.io/badge/libportable-v9.0.10-blue?style=flat-square
 [badge-license]: https://img.shields.io/github/license/Piracola/Gecko-Portable?style=flat-square&color=6e7681&label=License
 
-[link-validate]: https://github.com/Piracola/Gecko-Portable/actions/workflows/validate.yml
+[link-validate]: https://github.com/Piracola/Gecko-Portable/actions/workflows/engine-ci.yml
 [link-sync]: https://github.com/Piracola/Gecko-Portable/actions/workflows/sync-libportable.yml
 [link-libportable]: https://github.com/adonais/libportable/releases/tag/v9.0.10
 [link-license]: https://github.com/Piracola/Gecko-Portable/blob/main/LICENSE

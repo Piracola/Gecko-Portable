@@ -85,10 +85,10 @@ libportable 历史上支持 Iceweasel / Pale Moon 系，但注入载体与现代
 
 每增加一个浏览器，工作量大致是：
 
-1. `BROWSERS` 加 4 行配置
-2. `resolve_version_and_url` 加一个分支（约 5–20 行）
+1. `crates/gecko-builder/src/browsers.rs` 的 `BROWSERS` 加一条
+2. 解析渠道：能走 GitHub Releases 的，在 `github_release()` 加一条映射；否则新写一个分支（约 5–20 行）
 3. 新建浏览器仓库：`portable/portable.ini` + `开始.bat` + 工作流
-4. `validate.yml` 的浏览器列表加上新标识
-5. 跑一遍 `--check-only` 与完整构建 + 便携性实测
+4. `engine-ci.yml` 的版本解析循环里加上新标识
+5. 跑一遍 `gecko-builder check`，再跑完整构建 + 便携性实测
 
 详细步骤见 [extend.md](./extend.md)。

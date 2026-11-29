@@ -1,5 +1,5 @@
 {
-  "_comment": "Provenance for the injection binaries in this directory. build.py verifies every digest before injecting, and refuses to build on a mismatch. Regenerate with: python tools/sync_libportable.py --tag <tag>",
+  "_comment": "Provenance for the injection binaries in this directory. gecko-builder verifies every digest before injecting, and refuses to build on a mismatch. Regenerate with: gecko-builder sync-libportable --tag <tag>",
   "upstream": {
     "project": "libportable",
     "repository": "https://github.com/adonais/libportable",
