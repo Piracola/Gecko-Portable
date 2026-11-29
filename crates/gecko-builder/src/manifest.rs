@@ -2,34 +2,67 @@
 //! 每次构建前都按这份清单核对字节，对不上就拒绝注入。
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::log;
 use crate::tools;
 
 pub const MANIFEST_NAME: &str = "manifest.json";
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 pub struct Manifest {
-    #[serde(default)]
+    #[serde(default, rename = "_comment", skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+    #[serde(default, skip_serializing_if = "Upstream::is_empty")]
     pub upstream: Upstream,
     #[serde(default)]
     pub files: BTreeMap<String, FileEntry>,
 }
 
-#[derive(Debug, Default, Deserialize)]
-pub struct Upstream {
-    #[serde(default)]
-    pub release_tag: Option<String>,
+impl Manifest {
+    pub fn write(&self, bin_dir: &Path) -> Result<PathBuf> {
+        fs::create_dir_all(bin_dir).with_context(|| format!("creating {}", bin_dir.display()))?;
+        let path = bin_dir.join(MANIFEST_NAME);
+        let text = serde_json::to_string_pretty(self)?;
+        fs::write(&path, format!("{text}\n"))
+            .with_context(|| format!("writing {}", path.display()))?;
+        Ok(path)
+    }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
+pub struct Upstream {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_tag: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub published_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub synced_at: Option<String>,
+}
+
+impl Upstream {
+    fn is_empty(&self) -> bool {
+        self.release_tag.is_none() && self.asset_sha256.is_none() && self.project.is_none()
+    }
+}
+
+#[derive(Debug, Deserialize, Serialize)]
 pub struct FileEntry {
     pub sha256: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<u64>,
 }
 
@@ -49,6 +82,17 @@ pub fn load(bin_dir: &Path) -> Result<Manifest> {
     let text = fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
     serde_json::from_str(&text)
         .with_context(|| format!("Binary manifest is not valid JSON: {}", path.display()))
+}
+
+/// 没有清单时按空处理：`sync-libportable --check` 要能在还没 vendor 过的仓库里跑。
+pub fn load_or_default(bin_dir: &Path) -> Manifest {
+    match load(bin_dir) {
+        Ok(manifest) => manifest,
+        Err(error) => {
+            log::warn(format!("Treating the manifest as empty: {error}"));
+            Manifest::default()
+        }
+    }
 }
 
 pub fn verify(bin_dir: &Path, required: &[&str]) -> Result<Verified> {

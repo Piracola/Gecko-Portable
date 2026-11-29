@@ -6,4 +6,5 @@ pub mod http;
 pub mod log;
 pub mod manifest;
 pub mod pe;
+pub mod sync;
 pub mod tools;

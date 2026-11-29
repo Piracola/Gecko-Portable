@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
 
-use gecko_builder::{browsers, builder, log};
+use gecko_builder::{browsers, builder, log, sync};
 
 #[derive(Parser)]
 #[command(
@@ -21,6 +21,8 @@ enum Command {
     Check(CheckArgs),
     /// 下载 → 解包 → 注入 → 校验 → 启动实测 → 打包
     Build(BuildArgs),
+    /// 把上游 libportable 的注入二进制搬进 bin/，并记下来源
+    SyncLibportable(SyncArgs),
 }
 
 fn browser_values() -> clap::builder::PossibleValuesParser {
@@ -88,9 +90,26 @@ struct BuildArgs {
     marker: Option<PathBuf>,
 }
 
+#[derive(Args)]
+struct SyncArgs {
+    /// 只报告上游有没有新版本，不动 bin/
+    #[arg(long)]
+    check: bool,
+    /// 指定上游标签，默认 latest
+    #[arg(long)]
+    tag: Option<String>,
+    #[arg(long)]
+    seven_z_path: Option<PathBuf>,
+    /// 下载与解压的临时目录，默认 temp_libportable
+    #[arg(long)]
+    workspace: Option<PathBuf>,
+    /// 注入二进制所在目录，默认仓库里的 bin/
+    #[arg(long)]
+    bin_dir: Option<PathBuf>,
+}
+
 fn main() {
     let cli = Cli::parse();
-
     let result = match cli.command {
         Command::Check(args) => builder::check(builder::CheckOptions {
             browser: args.browser,
@@ -119,6 +138,13 @@ fn main() {
             smoke_test_timeout: args.smoke_test_timeout,
             allow_injection_warning: args.allow_injection_warning,
             marker: args.marker,
+        }),
+        Command::SyncLibportable(args) => sync::run(&sync::SyncOptions {
+            check_only: args.check,
+            tag: args.tag,
+            seven_z_path: args.seven_z_path,
+            workspace: args.workspace,
+            bin_dir: args.bin_dir,
         }),
     };
 

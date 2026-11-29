@@ -22,14 +22,10 @@ on:
         type: string
         default: ''
       builder-ref:
-        description: '检出 Gecko-Portable 的分支或标签，应与 uses: 里的引用保持一致'
+        description: '引擎 Release 标签，形如 engine-v1；应与 uses: 里的引用保持一致'
         required: false
         type: string
-        default: 'main'
-      python-version:
-        required: false
-        type: string
-        default: '3.10'
+        default: 'engine-v1'
       keep-workflow-runs:
         description: '保留的历史运行记录条数'
         required: false
@@ -50,86 +46,49 @@ jobs:
       contents: write
     outputs:
       should_build: ${{ steps.version-check.outputs.should_build }}
-      version: ${{ steps.resolve.outputs.resolved_version }}
+      version: ${{ steps.version-check.outputs.resolved_version }}
 
     steps:
       - name: 检出浏览器仓库
         uses: actions/checkout@v4
 
-      # 注意：可复用工作流里拿不到自身所在的提交（github.job_workflow_sha 为空），
-      # 所以用显式的 builder-ref 输入。想要完全可复现，就在调用方把 uses: 的引用
-      # 和 builder-ref 同时指向同一个 tag。
-      - name: 检出构建器 Gecko-Portable
+      # 引擎以包的形式下发，流水线里不再编译、也不再跑 Python。
+      # 注入二进制（bin/）是数据，跟着仓库走，不从包里取。
+      - name: 检出注入二进制
         uses: actions/checkout@v4
         with:
           repository: ${{ github.repository_owner }}/Gecko-Portable
-          ref: ${{ inputs.builder-ref }}
+          ref: main
           path: builder
+          sparse-checkout: bin
 
-      - name: 记录构建器版本
-        id: builder-info
+      - name: 下载引擎包
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ENGINE_TAG: ${{ inputs.builder-ref }}
         run: |
-          $sha = git -C builder rev-parse HEAD
-          Write-Host "构建器提交：$sha"
-          echo "builder_sha=$sha" >> $env:GITHUB_OUTPUT
+          $ErrorActionPreference = 'Stop'
+          $owner = "${{ github.repository_owner }}"
+          gh release download $env:ENGINE_TAG --repo "$owner/Gecko-Portable" `
+            --pattern 'gecko-builder-windows-x64.zip*' --dir engine-dl --clobber
+          $expected = (Get-Content engine-dl/gecko-builder-windows-x64.zip.sha256 -Raw).Split(' ')[0].Trim()
+          $actual = (Get-FileHash engine-dl/gecko-builder-windows-x64.zip -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $expected) {
+            throw "引擎包 SHA-256 不匹配：期望 $expected，实际 $actual"
+          }
+          Expand-Archive engine-dl/gecko-builder-windows-x64.zip -DestinationPath engine-dl/out -Force
+          # zip 里是一个 gecko-builder/ 目录
+          Get-ChildItem engine-dl/out/gecko-builder | Select-Object Name
 
-      - name: 安装 Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: ${{ inputs.python-version }}
-
-      - name: 安装依赖
-        run: pip install -r builder/requirements.txt
-
-      - name: 解析最新版本
-        id: resolve
+      - name: 解析版本、校验注入二进制、判断是否需要构建
+        id: version-check
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          python builder/build.py `
+          engine-dl/out/gecko-builder/gecko-builder.exe check `
             --browser ${{ inputs.browser }} `
             --lang ${{ inputs.lang }} `
-            --auto-version --check-only `
-            --portable portable
-
-      - name: 判断是否需要构建
-        id: version-check
-        run: |
-          $latest = "${{ steps.resolve.outputs.resolved_version }}"
-          $libportable = "${{ steps.resolve.outputs.libportable_version }}"
-          $hardening = "${{ steps.resolve.outputs.hardening_revision }}"
-          $versionFile = "last_version.txt"
-          # 记录「浏览器版本|便携化组件版本|加固版本」三个事实：libportable 自己升级、
-          # 或者引擎的防自我更新加固改了做法时，浏览器版本号都不变。少记一个，
-          # 已发布的旧包就永远等不到重建。
-          $marker = "$latest|$libportable|$hardening"
-          $shouldBuild = "true"
-          $reason = "${{ github.event_name }}"
-
-          # 只有定时任务会在版本未变化时跳过；手动触发和 push 总是重新构建。
-          if ("${{ github.event_name }}" -eq "schedule") {
-            if (Test-Path $versionFile) {
-              $last = (Get-Content -Raw $versionFile).Trim()
-              if ($last -eq $marker) {
-                Write-Host "浏览器版本、便携化组件与加固版本都未变化（$last），跳过构建。"
-                $shouldBuild = "false"
-                $reason = "no_update"
-              } else {
-                Write-Host "需要构建：$last -> $marker"
-                $reason = "update"
-              }
-            } else {
-              $reason = "first_run"
-            }
-          }
-
-          if ($shouldBuild -eq "true") {
-            $marker | Out-File -FilePath $versionFile -Encoding UTF8 -NoNewline
-          }
-
-          echo "should_build=$shouldBuild" >> $env:GITHUB_OUTPUT
-          echo "build_reason=$reason" >> $env:GITHUB_OUTPUT
-          echo "marker=$marker" >> $env:GITHUB_OUTPUT
+            --marker last_version.txt
 
       - name: 构建便携版
         id: build
@@ -137,21 +96,22 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          python builder/build.py `
+          engine-dl/out/gecko-builder/gecko-builder.exe build `
             --browser ${{ inputs.browser }} `
             --lang ${{ inputs.lang }} `
-            --version "${{ steps.resolve.outputs.resolved_version }}" `
-            --url "${{ steps.resolve.outputs.resolved_url }}" `
+            --version "${{ steps.version-check.outputs.resolved_version }}" `
+            --url "${{ steps.version-check.outputs.resolved_url }}" `
             --portable portable `
             --launcher 开始.bat `
-            --smoke-test-timeout 180
+            --smoke-test-timeout 180 `
+            --marker last_version.txt
 
       - name: 生成发行说明
         id: notes
         if: steps.version-check.outputs.should_build == 'true'
         run: |
-          $version = "${{ steps.resolve.outputs.resolved_version }}"
-          $display = "${{ steps.resolve.outputs.browser_display }}"
+          $version = "${{ steps.version-check.outputs.resolved_version }}"
+          $display = "${{ steps.version-check.outputs.browser_display }}"
           $sha256 = "${{ steps.build.outputs.artifact_sha256 }}"
           $artifact = "${{ steps.build.outputs.artifact_name }}"
           $libportable = "${{ steps.build.outputs.libportable_version }}"
@@ -188,7 +148,7 @@ jobs:
             "| 安装包来源 | 上游官方安装包，构建时已按官方公布的哈希校验 |",
             "| 便携化组件 | [libportable $libportable](https://github.com/adonais/libportable/releases/tag/$libportable) |",
             "| 防自我更新加固 | ``$hardening`` |",
-            "| 构建器提交 | [``${{ steps.builder-info.outputs.builder_sha }}``](https://github.com/${{ github.repository_owner }}/Gecko-Portable/commit/${{ steps.builder-info.outputs.builder_sha }}) |",
+            "| 构建引擎 | [``${{ inputs.builder-ref }}``](https://github.com/${{ github.repository_owner }}/Gecko-Portable/releases/tag/${{ inputs.builder-ref }}) |",
             "| 产物 SHA-256 | ``$sha256`` |",
             "",
             "校验下载文件（PowerShell）：",
@@ -214,8 +174,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tag_name: ${{ steps.resolve.outputs.resolved_version }}
-          name: ${{ steps.resolve.outputs.browser_display }} ${{ steps.resolve.outputs.resolved_version }}
+          tag_name: ${{ steps.version-check.outputs.resolved_version }}
+          name: ${{ steps.version-check.outputs.browser_display }} ${{ steps.version-check.outputs.resolved_version }}
           body_path: release_body.md
           draft: false
           prerelease: false
@@ -235,7 +195,7 @@ jobs:
           } elseif ($LASTEXITCODE -eq 1) {
             # 提交信息带上完整 marker：只有 libportable 或加固版本号变化时，浏览器版本号
             # 是没变的，只写版本号会让人误以为上游发了新版。
-            git commit -m "Update ${{ steps.resolve.outputs.browser_display }} marker to ${{ steps.version-check.outputs.marker }}"
+            git commit -m "Update ${{ steps.version-check.outputs.browser_display }} marker to ${{ steps.version-check.outputs.marker }}"
             git push
           } else {
             exit $LASTEXITCODE

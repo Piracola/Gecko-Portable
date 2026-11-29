@@ -17,9 +17,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.10'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: 构建引擎
+        run: cargo build --release --locked -p gecko-builder
 
       - name: 安装 7-Zip
         run: |
@@ -28,13 +30,11 @@ jobs:
             sudo apt-get install -y p7zip-full
           fi
 
-      - run: pip install -r requirements.txt
-
       - name: 对比上游版本
         id: check
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python tools/sync_libportable.py --check
+        run: ./target/release/gecko-builder sync-libportable --check
 
       - name: 自动同步并提交
         id: sync
@@ -42,14 +42,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          python tools/sync_libportable.py --tag "${{ steps.check.outputs.latest_tag }}"
+          ./target/release/gecko-builder sync-libportable --tag "${{ steps.check.outputs.latest_tag }}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add bin/
-          # bin/ 变了，Rust 引擎的对照记录也会变；不同步提交，engine-ci 的导入表对照会红。
-          if [ -f crates/gecko-builder/tests/fixtures/golden.json ]; then
-            git add crates/gecko-builder/tests/fixtures/golden.json
-          fi
           if git diff --cached --quiet; then
             echo "bin/ 无变化，跳过提交。"
           else
@@ -58,8 +54,8 @@ jobs:
             echo "pushed=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # 子仓库的定时构建只在浏览器版本变化时才出包，光提交 bin/ 不会让新组件到达
-      # 用户；这里直接触发一次手动构建，让新包当天就出来。
+      # 子仓库只在浏览器版本变化时才出包，光提交 bin/ 不会让新组件到达用户；
+      # 这里直接触发一次手动构建，让新包当天就出来。
       # 需要 CHILD_REPO_TOKEN：对三个浏览器仓库有 Actions 写权限的 PAT。
       - name: 触发三个浏览器仓库重新构建
         if: steps.sync.outputs.pushed == 'true'
@@ -67,7 +63,7 @@ jobs:
           GH_TOKEN: ${{ secrets.CHILD_REPO_TOKEN }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
-            echo "::error::缺少 CHILD_REPO_TOKEN，无法触发子仓库构建。bin/ 已同步并提交，新组件会在子仓库下次定时构建时生效。"
+            echo "::error::缺少 CHILD_REPO_TOKEN，无法触发子仓库构建。bin/ 已同步并提交，新组件会在下次构建时生效。" >&2
             exit 1
           fi
           for target in "Firefox-Portable:Firefox-Portable-Package.yml" \

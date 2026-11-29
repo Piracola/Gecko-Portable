@@ -1,0 +1,95 @@
+# 发布 Rust 引擎包：三个浏览器仓库和每日版本检查都靠它，不再在流水线里现编译。
+#
+# windows 包给构建用，linux 包给每日判定用。包里只有引擎本身，**不带 bin/**：
+# bin/ 是数据（libportable 天天可能升级），跟着仓库提交走，消费方 checkout 出来传给 --bin-dir。
+# 把它塞进引擎包就得为了一个 DLL 重新发一次引擎，版本和数据的节奏会互相拖。
+name: Release Engine
+
+on:
+  push:
+    tags:
+      - 'engine-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的标签，例如 engine-v1'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            binary: gecko-builder.exe
+            archive: gecko-builder-windows-x64.zip
+          - os: ubuntu-latest
+            binary: gecko-builder
+            archive: gecko-builder-linux-x64.zip
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: 测试
+        run: cargo test --release --locked
+
+      - name: 构建
+        run: cargo build --release --locked -p gecko-builder
+
+      - name: 打包
+        shell: bash
+        run: |
+          set -euo pipefail
+          staging="dist/gecko-builder"
+          mkdir -p "$staging"
+          cp "target/release/${{ matrix.binary }}" "$staging/"
+          (cd dist && zip -qr "../${{ matrix.archive }}" gecko-builder)
+
+      - name: 记录校验和
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum "${{ matrix.archive }}" > "${{ matrix.archive }}.sha256"
+          cat "${{ matrix.archive }}.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.archive }}
+          path: |
+            ${{ matrix.archive }}
+            ${{ matrix.archive }}.sha256
+
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          # 推 tag 时用 tag 名，手动触发时用输入的标签。
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          name: Engine ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          body: |
+            Gecko-Portable 的 Rust 引擎包。
+
+            - `gecko-builder-windows-x64.zip`：构建用（`gecko-builder.exe`）
+            - `gecko-builder-linux-x64.zip`：每日版本判定用（`gecko-builder`）
+
+            包内不带 `bin/`（注入二进制）：那是数据，跟着仓库提交走。消费方 checkout 仓库后
+            用 `--bin-dir <repo>/bin` 指过去。
+          files: |
+            dist/*.zip
+            dist/*.zip.sha256
+          fail_on_unmatched_files: true

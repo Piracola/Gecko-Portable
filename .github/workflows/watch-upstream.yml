@@ -53,10 +53,22 @@ jobs:
       CHILD: ${{ matrix.repository }}
       BROWSER: ${{ matrix.browser }}
       WORKFLOW: ${{ matrix.workflow }}
+      ENGINE_TAG: engine-v1
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+
+      # 用发出去的引擎包，不在每条腿里现编译三份。bin/ 是数据，从本仓库检出（默认就在工作区里）。
+      - name: Download the engine package
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$ENGINE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern 'gecko-builder-linux-x64.zip*' --dir engine-dl --clobber
+          cd engine-dl
+          sha256sum -c gecko-builder-linux-x64.zip.sha256
+          unzip -q gecko-builder-linux-x64.zip
+          ls gecko-builder
+          chmod +x gecko-builder/gecko-builder
 
       # 记录在子仓库里，优先用 PAT 读；拿不到时退回公开的 raw 地址（三个子仓库都是 public）。
       # 两个都读不到说明这个仓库还没构建过，按「空记录」处理，判定结果自然是需要构建。
@@ -72,15 +84,12 @@ jobs:
           fi
           printf 'record for %s: %s\n' "$CHILD" "$(cat marker.txt)"
 
-      - name: Build engine
-        run: cargo build --release -p gecko-builder
-
       # 事件名继承本工作流：定时跑按三个事实判，手动跑一律判为需要构建。
       - name: Decide
         id: check
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./target/release/gecko-builder check --browser "$BROWSER" --marker marker.txt
+        run: engine-dl/gecko-builder/gecko-builder check --browser "$BROWSER" --bin-dir bin --marker marker.txt
 
       - name: Summarize
         if: always()

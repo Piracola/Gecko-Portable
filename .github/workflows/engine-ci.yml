@@ -1,5 +1,6 @@
-# Rust 引擎自检：与 validate.yml（Python 路径）并存，等切换完成后再合并。
-# ubuntu 跑纯逻辑（1x 计费），windows 只做发布构建。
+# 引擎自检：这份引擎被三个浏览器仓库共用，改坏了会同时影响全部三条流水线。
+# ubuntu 跑纯逻辑并打一次上游 API（1x 计费），windows 做发布构建。
+# 版本解析要打网络，所以放在 push / PR 上跑，而不是每天定时——定时判定由 watch-upstream 负责。
 name: Engine CI
 
 on:
@@ -8,7 +9,6 @@ on:
     paths:
       - 'crates/**'
       - 'bin/**'
-      - 'tools/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/engine-ci.yml'
@@ -16,7 +16,6 @@ on:
     paths:
       - 'crates/**'
       - 'bin/**'
-      - 'tools/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/engine-ci.yml'
@@ -45,6 +44,18 @@ jobs:
 
       - name: 对照测试
         run: cargo test --locked
+
+      # 三个浏览器的版本解析都还能用吗？改坏了当次就红，不用等到第二天定时任务。
+      - name: 三个浏览器的版本解析
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          : > empty-marker.txt
+          for browser in firefox floorp zen; do
+            echo "::group::$browser"
+            ./target/release/gecko-builder check --browser "$browser" --marker empty-marker.txt
+            echo "::endgroup::"
+          done
 
   windows:
     runs-on: windows-latest

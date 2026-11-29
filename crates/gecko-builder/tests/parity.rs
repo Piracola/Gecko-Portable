@@ -1,5 +1,7 @@
-//! 金标准对照：期望值全部由 Python 版 build.py 现算并记录在 fixtures/golden.json，
-//! 迁移后的实现必须与该记录逐字节一致。
+//! 金标准对照：`fixtures/golden.json` 是 Python 版 build.py 还在时现算出来的记录。
+//! Python 版已经删了，这份记录**冻结**为历史证据 —— 启动器的字节仍按它逐字节核对。
+//! 注入二进制的导入表不再对照（`bin/` 随 libportable 升级就会变，而记录已无从再生），
+//! 改为直接解析 `bin/` 里的真实 PE，守住解析器没坏。
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -9,14 +11,7 @@ use serde::Deserialize;
 
 #[derive(Deserialize)]
 struct Golden {
-    pe_imports: BTreeMap<String, PeCase>,
     launchers: BTreeMap<String, LauncherCase>,
-}
-
-#[derive(Deserialize)]
-struct PeCase {
-    sha256: String,
-    imports: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -55,26 +50,25 @@ fn digest_hex(bytes: &[u8]) -> String {
 }
 
 #[test]
-fn pe_import_tables_match_the_python_engine() {
-    let root = repository_root();
-    for (relative, expected) in golden().pe_imports {
-        let path = root.join(&relative);
-        let bytes = fs::read(&path).expect("reading PE sample");
-        assert_eq!(
-            digest_hex(&bytes),
-            expected.sha256,
-            "{relative} changed, the recorded import table is stale"
-        );
-        assert_eq!(
-            pe::imported_dlls(&path).expect("reading imports"),
-            expected.imports,
-            "{relative} import table differs from the Python engine"
+fn pe_parser_reads_the_shipped_binaries() {
+    // 注入校验读的是 mozglue.dll 的导入表；解析器一旦坏掉，构建照样「通过」，
+    // 但发出去的包根本没被检查过。这里拿 bin/ 里真实存在的 PE 做一次冒烟。
+    let bin_dir = repository_root().join("bin");
+    for name in [browsers::PORTABLE_DLL_NAME, browsers::INJECTOR_SOURCE_NAME] {
+        let path = bin_dir.join(name);
+        let imports = pe::imported_dlls(&path).expect("reading imports");
+        assert!(!imports.is_empty(), "{name} has no import table");
+        assert!(
+            imports
+                .iter()
+                .any(|dll| dll.eq_ignore_ascii_case("KERNEL32.dll")),
+            "{name} does not import KERNEL32.dll, the parser is probably broken: {imports:?}"
         );
     }
 }
 
 #[test]
-fn default_launcher_matches_the_python_engine() {
+fn default_launcher_matches_the_frozen_record() {
     let golden = golden();
     for browser in browsers::BROWSERS {
         let expected = &golden.launchers[browser.key];
@@ -275,7 +269,7 @@ fn path_helpers_normalise_and_detect_content() {
 }
 
 #[test]
-fn browser_table_matches_the_python_engine() {
+fn browser_table_is_pinned() {
     let keys: Vec<&str> = browsers::BROWSERS
         .iter()
         .map(|browser| browser.key)
@@ -291,8 +285,8 @@ fn browser_table_matches_the_python_engine() {
 }
 
 #[test]
-fn github_release_channels_match_the_python_engine() {
-    // 与 build.py 的 GITHUB_RELEASES 一致：仓库和资产名写错就解析不到安装包，
+fn github_release_channels_are_pinned() {
+    // 仓库和资产名写错就解析不到安装包，
     // 也拿不到 digest（Floorp / Zen 的安装包校验全靠它）。
     let floorp = browsers::lookup("floorp").expect("floorp");
     assert_eq!(
@@ -348,8 +342,7 @@ fn policies_keep_vendor_entries_and_disable_app_update() {
     let text = builder::policies_with_app_update_disabled(None);
     assert!(builder::app_update_disabled(&text));
     assert!(text.ends_with('\n'));
-    // 逐字节钉住：Python 侧用 json.dumps(indent=2, sort_keys=True) + 显式 LF 写同一个
-    // 文件，两条路径的产物要能逐文件对照，差一个字节就算迁移失败。
+    // 逐字节钉住：差一个字节都可能让浏览器读不懂策略。
     assert_eq!(
         text,
         "{\n  \"policies\": {\n    \"DisableAppUpdate\": true\n  }\n}\n"
@@ -406,9 +399,9 @@ fn program_directory_snapshot_notices_every_kind_of_write() {
     assert!(!changes.iter().any(|line| line.contains("keep.dll")));
 }
 
-/// 加固清单与加固版本号是**手抄两份**（`build.py` 的一份和 `browsers.rs` 的一份），
-/// 没有任何机制保证它们相等。这里把期望值写死：改任何一侧，这个测试都会红，
-/// 逼着改的人同时看一眼另一侧。清单内容本身记在 docs/portability.md。
+/// 加固清单和加固版本号一起构成出包记录的后两段：清单改了而版本号没 +1，
+/// 已发布的旧包就永远等不到重建。这里把两者都钉死，改清单的人必须同时想版本号。
+/// 清单内容本身记在 docs/portability.md。
 #[test]
 fn hardening_list_and_revision_are_pinned() {
     assert_eq!(
