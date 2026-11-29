@@ -34,8 +34,8 @@ C 是便携层本身，A 是 C 生效的结果，B 是 C 能长期成立的前�
 | 声明策略 | 写 `distribution/policies.json` 的 `DisableAppUpdate: true` | 体验层：别让用户天天看到「有更新」却装不上 |
 | 运行期断言 | 构建失败点见下表 | 检验层：任何一条退化都要在发布前炸掉 |
 
-被删掉的（引擎级清单，Firefox / Floorp / Zen 共用；实际值在 `build.py` 的 `APP_UPDATE_TOOLING` /
-`APP_UPDATE_DIRS`，Rust 侧同名常量，有测试钉住两边一致）：
+被删掉的（引擎级清单，Firefox / Floorp / Zen 共用；实际值在 `browsers.rs` 的 `APP_UPDATE_TOOLING` /
+`APP_UPDATE_DIRS`，有测试钉住清单与加固版本号的配对关系）：
 
 | 名字 | 是什么 |
 | --- | --- |
@@ -69,7 +69,7 @@ C 是便携层本身，A 是 C 生效的结果，B 是 C 能长期成立的前�
 
 ## 加固版本号
 
-`build.py` / `browsers.rs` 里的 `HARDENING_REVISION` 是加固内容的版本号，进出包门禁的第三个事实（`last_version.txt` 形如 `12.21.3|v9.0.10|h1`）。改了加固清单、策略内容或校验方式就要 +1，否则每日检查会认为「和上次一样」而不派发构建，已经发布的旧包永远收不到新加固。
+`browsers.rs` 里的 `HARDENING_REVISION` 是加固内容的版本号，进出包门禁的第三个事实（`last_version.txt` 形如 `12.21.3|v9.0.10|h1`）。改了加固清单、策略内容或校验方式就要 +1，否则每日检查会认为「和上次一样」而不派发构建，已经发布的旧包永远收不到新加固。
 
 ## 用户侧：怎么判断自己手上的包坏了
 

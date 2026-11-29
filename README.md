@@ -31,7 +31,7 @@ Firefox 系列便携浏览器的通用构建器
 
 | 层级 | 内容 |
 | --- | --- |
-| **Gecko-Portable**（本仓库） | `build.py`、注入二进制 `bin/`、可复用工作流、上游同步工具 |
+| **Gecko-Portable**（本仓库） | Rust 引擎 `gecko-builder`、注入二进制 `bin/`、可复用工作流、引擎包发布 |
 | **浏览器仓库** | 仅 `portable/portable.ini`、`开始.bat`、调用可复用工作流的配置 |
 
 改构建流程只需要改本仓库一处，全部浏览器同时生效。
@@ -39,14 +39,14 @@ Firefox 系列便携浏览器的通用构建器
 ## 快速开始（维护者）
 
 ```powershell
-# 依赖：Python 3.10+、7-Zip
-pip install -r requirements.txt
+# 依赖：Rust 工具链、7-Zip
+cargo build --release
 
-# 冒烟检查：只解析版本，不下载
-python build.py --browser firefox --auto-version --check-only
+# 冒烟检查：解析版本 + 校验注入二进制，不下载
+.\target\release\gecko-builder.exe check --browser firefox --marker last_version.txt
 
 # 完整构建
-python build.py --browser firefox --auto-version `
+.\target\release\gecko-builder.exe build --browser firefox --auto-version `
   --portable ..\Firefox-Portable\portable `
   --launcher ..\Firefox-Portable\开始.bat
 ```

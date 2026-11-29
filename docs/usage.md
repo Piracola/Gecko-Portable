@@ -6,42 +6,46 @@
 
 | 依赖 | 说明 |
 | --- | --- |
-| Python 3.10+ | 与 GitHub Actions 保持一致 |
-| requests | `pip install -r requirements.txt` |
+| Rust 工具链 | `cargo build --release` 出 `target\release\gecko-builder.exe` |
 | 7-Zip | 需要能调用 `7z`，或用 `--seven-z-path` 指定 |
 
 ## 常用命令
 
 ```powershell
+cargo build --release
+$exe = ".\target\release\gecko-builder.exe"
+
 # 解析最新版本和下载地址，并校验 bin/ 里的注入二进制，不下载、不打包（最快的冒烟检查）
-python build.py --browser firefox --auto-version --check-only
+& $exe check --browser firefox --marker last_version.txt
 
 # 完整构建
-python build.py --browser firefox --auto-version `
+& $exe build --browser firefox --auto-version `
   --portable "..\Firefox Portable\portable" `
   --launcher "..\Firefox Portable\开始.bat"
 
 # 构建中文版 Firefox
-python build.py --browser firefox --auto-version --lang zh-CN `
+& $exe build --browser firefox --auto-version --lang zh-CN `
   --portable "..\Firefox Portable\portable"
 ```
 
 ## 参数说明
 
+`check` 和 `build` 两个子命令参数分开，`build` 独有的在后面标注。
+
 | 参数 | 作用 |
 | --- | --- |
 | `--browser` | 浏览器标识：`firefox`、`floorp`、`zen` |
-| `--auto-version` | 自动解析最新版本和安装包地址 |
-| `--check-only` | 解析版本并校验注入二进制，不下载不打包 |
+| `--auto-version` | 自动解析最新版本和安装包地址（仅 `build`；`check` 一直在解析） |
 | `--version` / `--url` | 手动指定版本号和安装包地址 |
 | `--lang` | Firefox 安装包语言，默认 `en-US`，可用 `zh-CN` 等 |
-| `--portable` | 浏览器仓库里存放 `portable.ini` 的目录（`--check-only` 时可省略） |
-| `--launcher` | 要打进成品的启动脚本 |
+| `--portable` | 浏览器仓库里存放 `portable.ini` 的目录（仅 `build`） |
+| `--launcher` | 要打进成品的启动脚本（仅 `build`） |
+| `--marker` | 出包记录 `last_version.txt`：`check` 只读，`build` 成功后写入 |
 | `--bin-dir` | 注入二进制目录，默认是本仓库的 `bin/` |
 | `--workspace` | 构建工作目录，默认当前目录 |
 | `--seven-z-path` | `7z.exe` 路径 |
-| `--keep-temp` | 保留 `temp_build/`，方便排查 |
-| `--smoke-test-timeout` | 便携性实测的等待秒数，默认 120 |
+| `--keep-temp` | 保留 `temp_build/`，方便排查（仅 `build`） |
+| `--smoke-test-timeout` | 便携性实测的等待秒数，默认 120（仅 `build`） |
 | `--skip-smoke-test` | 跳过便携性实测（仅调试用） |
 | `--allow-injection-warning` | 注入返回非 0 时继续（仅调试用） |
 
@@ -49,7 +53,7 @@ python build.py --browser firefox --auto-version --lang zh-CN `
 
 ## 构建流程
 
-`build.py` 的完整流程，带 ✅ 的是会让构建直接失败的校验点：
+`gecko-builder build` 的完整流程，带 ✅ 的是会让构建直接失败的校验点：
 
 | 步骤 | 说明 |
 | --- | --- |
@@ -76,7 +80,7 @@ python build.py --browser firefox --auto-version --lang zh-CN `
 | --- | --- |
 | 官方安装包 | 与上游公布的哈希逐字节比对，不符直接终止 |
 | 注入二进制 | `bin/manifest.json` 记录上游仓库、release 标签、归档 SHA-256 和逐文件 SHA-256，每次构建都重新核对 |
-| 构建器版本 | 每次构建都把实际检出的构建器提交号写进发行说明，事后可以精确复现 |
+| 构建器版本 | 每次构建都把用的引擎包标签写进发行说明，事后可以精确复现 |
 | 成品 | 发行说明里附 SHA-256，并随包上传 `.sha256` 文件 |
 
 ### bin/ 目录
@@ -101,10 +105,10 @@ bin/
 
 ```powershell
 # 查看是否有新版本
-python tools/sync_libportable.py --check
+& $exe sync-libportable --check
 
 # 同步到指定版本（会重新下载、校验、更新 bin/ 和 manifest.json）
-python tools/sync_libportable.py --tag v9.0.10
+& $exe sync-libportable --tag v9.0.12
 ```
 
 自动同步后，主仓库的每日检查（`watch-upstream.yml`）会发现「便携化组件版本」这一段变了，从而派发三个浏览器仓库重建；也可以手动触发一次，提前确认便携性校验通过。
@@ -135,7 +139,7 @@ Firefox_153.0.7z.sha256   校验文件
 
 ### 注入二进制哈希不符
 
-说明 `bin/` 里的文件和 `manifest.json` 对不上。如果是你主动更新了上游版本，请用 `tools/sync_libportable.py --tag <版本>` 重新生成清单，而不是手工改哈希。
+说明 `bin/` 里的文件和 `manifest.json` 对不上。如果是你主动更新了上游版本，请用 `gecko-builder sync-libportable --tag <版本>` 重新生成清单，而不是手工改哈希。
 
 ### 便携性实测失败
 

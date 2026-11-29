@@ -31,7 +31,7 @@ This repository is the build engine behind the Firefox-family portable packages.
 
 | Layer | Contents |
 | --- | --- |
-| **Gecko-Portable** (this repo) | `build.py`, injection binaries in `bin/`, the reusable workflow, upstream sync tooling |
+| **Gecko-Portable** (this repo) | The Rust engine `gecko-builder`, injection binaries in `bin/`, the reusable workflow, engine package releases |
 | **Browser repositories** | Just `portable/portable.ini`, `开始.bat`, and a short workflow that calls the reusable one |
 
 Change the build process in one place and every browser picks it up.
@@ -39,14 +39,14 @@ Change the build process in one place and every browser picks it up.
 ## Quick start (maintainers)
 
 ```powershell
-# Requirements: Python 3.10+, 7-Zip
-pip install -r requirements.txt
+# Requirements: Rust toolchain, 7-Zip
+cargo build --release
 
-# Smoke check: resolve the version only
-python build.py --browser firefox --auto-version --check-only
+# Smoke check: resolve the version and verify the injection binaries, no download
+.\target\release\gecko-builder.exe check --browser firefox --marker last_version.txt
 
 # Full build
-python build.py --browser firefox --auto-version `
+.\target\release\gecko-builder.exe build --browser firefox --auto-version `
   --portable ..\Firefox-Portable\portable `
   --launcher ..\Firefox-Portable\开始.bat
 ```
