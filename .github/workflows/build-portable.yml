@@ -88,6 +88,7 @@ jobs:
           engine-dl/out/gecko-builder/gecko-builder.exe check `
             --browser ${{ inputs.browser }} `
             --lang ${{ inputs.lang }} `
+            --bin-dir builder/bin `
             --marker last_version.txt
 
       - name: 构建便携版
@@ -103,6 +104,7 @@ jobs:
             --url "${{ steps.version-check.outputs.resolved_url }}" `
             --portable portable `
             --launcher 开始.bat `
+            --bin-dir builder/bin `
             --smoke-test-timeout 180 `
             --marker last_version.txt
 
