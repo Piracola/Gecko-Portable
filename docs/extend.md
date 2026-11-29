@@ -76,13 +76,22 @@ jobs:
 
 新浏览器上线前至少确认：
 
-- [ ] `--check-only` 能解析出正确的版本和安装包 URL
+- [ ] `--check-only` 能解析出正确的版本和安装包 URL（它同时会校验 `bin/manifest.json`）
 - [ ] 安装包能被 7-Zip 解开，且能找到 `exe_name`
 - [ ] 注入后 PE 导入表校验通过
-- [ ] 便携性实测通过（`Profiles/` 有数据，`%APPDATA%` 没被写入）
+- [ ] 加固校验通过：**这个浏览器的更新器文件名确认会被删掉**（抄一份目录清单，看 `updater*.exe`、
+      `update-settings.ini`、`precomplete`、`uninstall/` 之类有没有漏网的；漏了就补进
+      `APP_UPDATE_TOOLING` / `APP_UPDATE_DIRS`）
+- [ ] 删完更新器后浏览器能正常启动（这就是加固步骤之后那一次实测的意义）
+- [ ] 便携性实测通过（`Profiles/` 有数据，`%APPDATA%` 没被写入，程序目录启动前后无改动）
 - [ ] 若上游公布了哈希，已接入安装包校验
 - [ ] 已写好 `portable.ini` 与 `开始.bat`
 - [ ] 已在 `validate.yml` 的版本解析循环里加上新标识
+
+注意加固清单是**跨浏览器共用**的：删掉 `updater.exe` 对 Firefox / Floorp / Zen 都是对的，但如果你接入的浏览器把
+同名文件用在别处，就会误删。加固之后那次实测能兜住「删到起不来」，**兜不住「起得来、用几分钟才崩」**——它一看到
+`Profiles\` 有数据就收工了。所以新浏览器第一次接入时，别只看构建绿灯，自己开一会儿用一下。机理见
+[portability.md](./portability.md)。
 
 ## 候选浏览器清单
 

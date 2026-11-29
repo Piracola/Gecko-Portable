@@ -13,7 +13,7 @@
 ## 常用命令
 
 ```powershell
-# 只解析最新版本和下载地址，不下载、不打包（最快的冒烟检查）
+# 解析最新版本和下载地址，并校验 bin/ 里的注入二进制，不下载、不打包（最快的冒烟检查）
 python build.py --browser firefox --auto-version --check-only
 
 # 完整构建
@@ -32,7 +32,7 @@ python build.py --browser firefox --auto-version --lang zh-CN `
 | --- | --- |
 | `--browser` | 浏览器标识：`firefox`、`floorp`、`zen` |
 | `--auto-version` | 自动解析最新版本和安装包地址 |
-| `--check-only` | 只解析版本，不下载不打包 |
+| `--check-only` | 解析版本并校验注入二进制，不下载不打包 |
 | `--version` / `--url` | 手动指定版本号和安装包地址 |
 | `--lang` | Firefox 安装包语言，默认 `en-US`，可用 `zh-CN` 等 |
 | `--portable` | 浏览器仓库里存放 `portable.ini` 的目录（`--check-only` 时可省略） |
@@ -59,12 +59,16 @@ python build.py --browser firefox --auto-version --lang zh-CN `
 | 4. ✅ 校验安装包 | Firefox 比对官方 `SHA512SUMS`，Floorp / Zen 比对 GitHub 发布的 asset digest |
 | 5. 解包 | 用 7-Zip 解开安装包，定位浏览器主目录 |
 | 6. 注入便携化 | 复制 `portable.ini` 和 `portable64.dll`，运行 `upcheck.exe -dll` |
-| 7. ✅ 校验注入结果 | 读取 `mozglue.dll` 的 PE 导入表，确认 `portable64.dll` 真的被写了进去 |
-| 8. 复制启动脚本 | 使用浏览器仓库自带的 `开始.bat` |
-| 9. ✅ 便携性实测 | 无头启动一次浏览器，确认用户数据写入了便携目录而不是 `%APPDATA%` |
-| 10. 打包 | 生成 `<Browser>_<版本>.7z` 和同名 `.sha256` 校验文件 |
+| 7. 移除自我更新 | 删掉 `updater.exe` 等更新器文件，写 `distribution/policies.json` 的 `DisableAppUpdate` |
+| 8. ✅ 校验注入结果 | 读取 `mozglue.dll` 的 PE 导入表，确认 `portable64.dll` 真的被写了进去 |
+| 9. ✅ 校验加固 | 策略里 `DisableAppUpdate` 为 true，更新器文件一个不剩 |
+| 10. 复制启动脚本 | 使用浏览器仓库自带的 `开始.bat` |
+| 11. ✅ 便携性实测 | 无头启动一次，确认用户数据写进了便携目录而不是 `%APPDATA%`，且程序目录没有被写 |
+| 12. 打包 | 生成 `<Browser>_<版本>.7z` 和同名 `.sha256` 校验文件 |
 
-第 9 步是整套流程里最重要的一环。注入工具返回 0 只代表「导入表改写成功」，不代表浏览器真的便携。这一步会把成品复制一份、实际启动，然后检查配置文件里 `PortableDataPath` 指定的目录是否真的产生了用户数据。**未注入的浏览器不会创建这个目录**，所以这个检查能真正拦住「注入静默失效」这类最伤用户的问题。
+第 11 步是整套流程里最重要的一环。注入工具返回 0 只代表「导入表改写成功」，不代表浏览器真的便携。这一步会把成品复制一份、实际启动，然后检查配置文件里 `PortableDataPath` 指定的目录是否真的产生了用户数据。**未注入的浏览器不会创建这个目录**，所以这个检查能真正拦住「注入静默失效」这类最伤用户的问题。
+
+同一步还会对比启动前后的程序目录文件指纹。便携层挂在程序目录里的 `mozglue.dll` 上，任何往程序目录写东西的进程都可能把它冲掉——这正是 2026-11 Floorp 那次事故的成因。不变量与失效机理见 [portability.md](./portability.md)。
 
 ## 校验与溯源
 
@@ -136,6 +140,17 @@ Firefox_153.0.7z.sha256   校验文件
 ### 便携性实测失败
 
 成品启动后没有在便携目录产生用户数据，说明这个包不便携，不应该发布。常见原因是浏览器大版本更新后 libportable 的 hook 失效，需要等上游更新。排查时可以加 `--keep-temp` 保留中间文件。
+
+### 用户报「用着用着就不便携了」
+
+先查两件事：
+
+1. 程序目录里 `mozglue.dll` 的导入表还有没有 `portable64.dll`；
+2. `%APPDATA%\<浏览器名>`（如 `%APPDATA%\Floorp`）是不是最近才出现的。
+
+两个都命中，说明便携层被上游的自我更新覆盖掉了——这正是加固步骤存在的原因。处理方式是把程序目录整个换成本次构建的产物，保留 `Profiles\`。机理见 [portability.md](./portability.md)。
+
+如果加固步骤真的删错了东西导致浏览器起不来，日志里那行 `Removed app-update tooling: …` 会列出删掉的每一条，对一遍就知道是不是删过头了；不要靠加白名单绕过，先把误删的名字从 `APP_UPDATE_TOOLING` / `APP_UPDATE_DIRS` 里去掉。
 
 ### GitHub API 限流
 

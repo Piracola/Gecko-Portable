@@ -69,6 +69,28 @@ CONFIG_COPY_BLOCKLIST = {
     "injectpe.bat",
 }
 
+# 便携版的不变量：程序目录在运行时只读。谁能改写它，谁就能把 mozglue.dll 上的
+# 注入点一起冲掉 —— 上游的自我更新器正是这样一个改写者，它整目录替换程序文件，
+# 之后便携化运行时不再被加载，用户数据静默跑回 %APPDATA%。所以这里把更新通道
+# 从产物里物理移除（本段），再让企业策略声明"不更新"（POLICIES_RELPATH）。
+# 策略是体验层（别天天提示有更新），删除才是保障层：文件不存在就没有绕过面。
+APP_UPDATE_TOOLING = (
+    "updater.exe",
+    "updater.ini",
+    "update-settings.ini",
+    "precomplete",
+    "removed-files",
+    "maintenanceservice.exe",
+    "maintenanceservice_installer.exe",
+    "update_telemetry.json",
+)
+APP_UPDATE_DIRS = ("uninstall", "updates", "tobedeleted")
+
+# 便携化加固的版本号。改了加固内容就要 +1，出包门禁把它当成第三个事实，
+# 否则已发布的旧包永远不会因为加固升级而重建。
+HARDENING_REVISION = "h1"
+POLICIES_RELPATH = Path("distribution") / "policies.json"
+
 BROWSERS: dict[str, dict] = {
     "firefox": {
         "display": "Firefox",
@@ -477,7 +499,7 @@ class BrowserBuilder:
             len(files),
             self.libportable_version,
         )
-        self._write_github_output(libportable_version=self.libportable_version)
+        self._write_github_output(libportable_version=self.libportable_version, hardening_revision=HARDENING_REVISION)
 
     # -------------------------------------------------------------- download
 
@@ -621,6 +643,88 @@ class BrowserBuilder:
                 return
         raise BuildError("No portable.ini found in the portable directory and no example available.")
 
+    # -------------------------------------------------------------- harden
+
+    def harden(self, core_dir: Path) -> None:
+        """Remove every channel that could rewrite the program directory.
+
+        The portable runtime hangs off ``mozglue.dll``'s import table. Anything
+        that replaces that file — the browser's own updater, above all — silently
+        removes the hook, and the next launch writes to ``%APPDATA%`` instead of
+        the portable profile. Deleting the updater from the package is the part
+        that actually holds; the policy file below only spares the user from
+        "an update is available" prompts they can never satisfy.
+        """
+        removed: list[str] = []
+        for name in APP_UPDATE_TOOLING:
+            path = core_dir / name
+            if path.is_file():
+                path.unlink()
+                removed.append(name)
+            elif path.is_dir():
+                shutil.rmtree(path)
+                removed.append(name + "/")
+        for name in APP_UPDATE_DIRS:
+            path = core_dir / name
+            # 同名文件也要处理：verify_hardening 用的是 exists()，两边标准必须一致，
+            # 否则「删不掉但断言也说过」的情况会出现。
+            if path.is_dir():
+                shutil.rmtree(path)
+                removed.append(name + "/")
+            elif path.is_file():
+                path.unlink()
+                removed.append(name)
+        logger.info("Removed app-update tooling: %s", ", ".join(removed) if removed else "(nothing to remove)")
+
+        self._write_policies(core_dir)
+
+    def _write_policies(self, core_dir: Path) -> None:
+        """Declare the app-update policy, merging whatever the vendor shipped."""
+        target = core_dir / POLICIES_RELPATH
+        policies: dict = {}
+        if target.exists():
+            try:
+                existing = json.loads(target.read_text(encoding="utf-8-sig"))
+            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                logger.warning("Ignoring unreadable %s (%s); rewriting it.", target, exc)
+            else:
+                if isinstance(existing, dict):
+                    inner = existing.get("policies")
+                    policies = dict(inner) if isinstance(inner, dict) else dict(existing)
+
+        policies["DisableAppUpdate"] = True
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # sort_keys + 显式 newline="\n"：Rust 引擎用 serde_json（键按字母序）写纯 LF，
+        # 两边必须逐字节一致，否则迁移验收的「解包后逐文件对照」会红。Path.write_text
+        # 默认会把 \n 翻成 \r\n，这里必须绕开。
+        text = json.dumps({"policies": policies}, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+        with target.open("w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+        logger.info("Wrote %s (DisableAppUpdate).", target.relative_to(core_dir))
+
+    def verify_hardening(self, core_dir: Path) -> None:
+        """Assert the two halves of the hardening are really in place."""
+        target = core_dir / POLICIES_RELPATH
+        if not target.is_file():
+            raise BuildError(f"{target.relative_to(core_dir)} is missing; app updates would stay enabled.")
+
+        try:
+            data = json.loads(target.read_text(encoding="utf-8-sig"))
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise BuildError(f"{target.relative_to(core_dir)} is not valid JSON: {exc}") from exc
+        if (data.get("policies") or {}).get("DisableAppUpdate") is not True:
+            raise BuildError(f"{target.relative_to(core_dir)} does not disable app updates.")
+
+        leftovers = [name for name in APP_UPDATE_TOOLING if (core_dir / name).exists()]
+        leftovers += [name + "/" for name in APP_UPDATE_DIRS if (core_dir / name).exists()]
+        if leftovers:
+            raise BuildError(
+                "App-update tooling survived hardening: "
+                + ", ".join(leftovers)
+                + "\nAn updater inside the package would replace the injected module and break portability."
+            )
+        logger.info("Verified: app-update tooling absent, DisableAppUpdate policy present.")
+
     # ------------------------------------------------------------ verify PE
 
     def verify_injection(self, core_dir: Path) -> None:
@@ -681,12 +785,16 @@ class BrowserBuilder:
         return (core_dir / configured).resolve()
 
     def smoke_test(self) -> None:
-        """Launch the built browser once and prove it stores its profile locally.
+        """Launch the built browser once and prove two things about it.
+
+        1. It stores its profile inside the portable directory, not %APPDATA%.
+        2. It does not write into its own program directory while running.
 
         A zero exit code from the injector only means the import table was
-        patched. This runs the real thing: if the portable runtime is not
-        working, the profile lands in %APPDATA% and the expected local profile
-        directory stays empty.
+        patched. The first check runs the real thing. The second one guards the
+        invariant behind the first: whoever may rewrite the program directory can
+        wipe the injected module, so a package that writes there is a package
+        destined to break on the user's machine.
         """
         if self.skip_smoke_test:
             logger.warning("Smoke test skipped (--skip-smoke-test); portability was NOT verified at runtime.")
@@ -702,6 +810,7 @@ class BrowserBuilder:
 
         appdata = Path(os.environ.get("APPDATA", "")) if os.environ.get("APPDATA") else None
         before = {entry.name for entry in appdata.iterdir()} if appdata and appdata.is_dir() else set()
+        program_dir_before = self._snapshot(core_dir)
 
         logger.info("Smoke test: launching %s headless (expecting a profile at %s) ...", exe_path.name, profile_dir)
         process = subprocess.Popen(
@@ -734,10 +843,40 @@ class BrowserBuilder:
                 f"The portable runtime is not redirecting user data, so this package is not portable.{detail}"
             )
 
+        mutated = self._diff_snapshot(program_dir_before, self._snapshot(core_dir))
+        if mutated:
+            raise BuildError(
+                "Smoke test failed: the browser wrote into its own program directory:\n  "
+                + "\n  ".join(mutated)
+                + "\nThe portable hook lives in that directory, so any writer there can break portability."
+            )
+
         if appeared:
             logger.warning("Smoke test: new %%APPDATA%% entries appeared during the run: %s", ", ".join(appeared))
-        logger.info("Smoke test passed: profile data was written to %s", profile_dir)
+        logger.info("Smoke test passed: profile data went to %s and the program directory stayed unchanged.", profile_dir)
         shutil.rmtree(stage, ignore_errors=True)
+
+    def _snapshot(self, root: Path) -> dict[str, tuple[int, int]]:
+        snapshot: dict[str, tuple[int, int]] = {}
+        for path in root.rglob("*"):
+            if not path.is_file():
+                continue
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            snapshot[str(path.relative_to(root)).lower()] = (stat.st_size, stat.st_mtime_ns)
+        return snapshot
+
+    def _diff_snapshot(self, before: dict[str, tuple[int, int]], after: dict[str, tuple[int, int]]) -> list[str]:
+        changes = [f"added: {name}" for name in sorted(after.keys() - before.keys())]
+        changes += [f"removed: {name}" for name in sorted(before.keys() - after.keys())]
+        changes += [
+            f"modified: {name}"
+            for name in sorted(before.keys() & after.keys())
+            if before[name] != after[name]
+        ]
+        return changes
 
     def _terminate_tree(self, process: subprocess.Popen) -> None:
         if process.poll() is not None:
@@ -836,19 +975,30 @@ class BrowserBuilder:
     def run(self) -> None:
         try:
             self.resolve_version_and_url()
+            # --check-only 也要校验注入二进制：调用方拿 version + libportable_version
+            # + 加固版本这三个事实来判断是否需要重建，只看浏览器版本会漏掉便携化组件
+            # 自身的升级，也漏掉加固方式的改动。
+            self.verify_toolchain()
             if self.check_only:
                 logger.info("Check-only mode: skipping download and build.")
                 return
 
-            self.verify_toolchain()
             installer = self.download()
             core_dir = self.extract(installer)
             self.inject(core_dir)
+            self.harden(core_dir)
             self.verify_injection(core_dir)
+            self.verify_hardening(core_dir)
             self.generate_launcher()
             self.smoke_test()
             self.create_archive()
-            logger.info("Build finished: %s %s (libportable %s)", self.config["display"], self.version, self.libportable_version)
+            logger.info(
+                "Build finished: %s %s (libportable %s, hardening %s)",
+                self.config["display"],
+                self.version,
+                self.libportable_version,
+                HARDENING_REVISION,
+            )
         finally:
             self.cleanup()
 

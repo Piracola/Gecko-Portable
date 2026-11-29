@@ -96,7 +96,13 @@ jobs:
         id: version-check
         run: |
           $latest = "${{ steps.resolve.outputs.resolved_version }}"
+          $libportable = "${{ steps.resolve.outputs.libportable_version }}"
+          $hardening = "${{ steps.resolve.outputs.hardening_revision }}"
           $versionFile = "last_version.txt"
+          # 记录「浏览器版本|便携化组件版本|加固版本」三个事实：libportable 自己升级、
+          # 或者引擎的防自我更新加固改了做法时，浏览器版本号都不变。少记一个，
+          # 已发布的旧包就永远等不到重建。
+          $marker = "$latest|$libportable|$hardening"
           $shouldBuild = "true"
           $reason = "${{ github.event_name }}"
 
@@ -104,12 +110,13 @@ jobs:
           if ("${{ github.event_name }}" -eq "schedule") {
             if (Test-Path $versionFile) {
               $last = (Get-Content -Raw $versionFile).Trim()
-              if ($last -eq $latest) {
-                Write-Host "版本未变化（$last），跳过构建。"
+              if ($last -eq $marker) {
+                Write-Host "浏览器版本、便携化组件与加固版本都未变化（$last），跳过构建。"
                 $shouldBuild = "false"
                 $reason = "no_update"
               } else {
-                $reason = "version_update"
+                Write-Host "需要构建：$last -> $marker"
+                $reason = "update"
               }
             } else {
               $reason = "first_run"
@@ -117,11 +124,12 @@ jobs:
           }
 
           if ($shouldBuild -eq "true") {
-            $latest | Out-File -FilePath $versionFile -Encoding UTF8 -NoNewline
+            $marker | Out-File -FilePath $versionFile -Encoding UTF8 -NoNewline
           }
 
           echo "should_build=$shouldBuild" >> $env:GITHUB_OUTPUT
           echo "build_reason=$reason" >> $env:GITHUB_OUTPUT
+          echo "marker=$marker" >> $env:GITHUB_OUTPUT
 
       - name: 构建便携版
         id: build
@@ -147,6 +155,7 @@ jobs:
           $sha256 = "${{ steps.build.outputs.artifact_sha256 }}"
           $artifact = "${{ steps.build.outputs.artifact_name }}"
           $libportable = "${{ steps.build.outputs.libportable_version }}"
+          $hardening = "${{ steps.build.outputs.hardening_revision }}"
           $notesUrl = "${{ inputs.release-notes-url }}".Replace("{version}", $version)
 
           $lines = @(
@@ -158,7 +167,19 @@ jobs:
             "2. 解压到任意目录，例如 ``D:\Browser\$display``。",
             "3. 双击 ``开始.bat`` 创建快捷方式，然后用快捷方式启动。",
             "",
-            "用户数据保存在解压目录的 ``Profiles\`` 中，更新时保留该目录即可。",
+            "用户数据保存在解压目录的 ``Profiles\`` 中。换新版本时**先把旧的程序目录整个删掉**，",
+            "再解压新版到原位置，``Profiles\`` 保留不动。",
+            "",
+            "> 不要直接把新版解压覆盖到旧目录上：解压只覆盖同名文件、不会删掉旧文件，",
+            "> 上一版残留的 ``updater.exe``、``uninstall\``、``precomplete`` 会留在原地，",
+            "> 自我更新通道随之复活，便携性迟早再坏一次。",
+            "",
+            "## 这个包不自带更新器",
+            "",
+            "便携层是挂载在 ``mozglue.dll`` 上的，只要那个模块被替换，便携化就失效、用户数据会",
+            "静默写回系统的 %APPDATA%。所以本包已物理移除上游的自我更新组件（``updater.exe`` 等），",
+            "并用企业策略 ``DisableAppUpdate`` 声明不更新。**浏览器内不会再提示新版本，升级请回来",
+            "下载新包**。",
             "",
             "## 校验与来源",
             "",
@@ -166,6 +187,7 @@ jobs:
             "|------|-----|",
             "| 安装包来源 | 上游官方安装包，构建时已按官方公布的哈希校验 |",
             "| 便携化组件 | [libportable $libportable](https://github.com/adonais/libportable/releases/tag/$libportable) |",
+            "| 防自我更新加固 | ``$hardening`` |",
             "| 构建器提交 | [``${{ steps.builder-info.outputs.builder_sha }}``](https://github.com/${{ github.repository_owner }}/Gecko-Portable/commit/${{ steps.builder-info.outputs.builder_sha }}) |",
             "| 产物 SHA-256 | ``$sha256`` |",
             "",
@@ -176,7 +198,8 @@ jobs:
             '```',
             "",
             "构建过程会校验安装包哈希、校验注入二进制哈希，并在打包前实际启动一次浏览器，",
-            "确认用户数据确实写入了便携目录而不是系统的 %APPDATA%。"
+            "确认用户数据确实写入了便携目录而不是系统的 %APPDATA%，同时确认浏览器没有向自己的",
+            "程序目录写任何文件。"
           )
 
           if ($notesUrl) {
@@ -210,7 +233,9 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             Write-Host "版本记录无变化，无需提交。"
           } elseif ($LASTEXITCODE -eq 1) {
-            git commit -m "Update ${{ steps.resolve.outputs.browser_display }} version to ${{ steps.resolve.outputs.resolved_version }}"
+            # 提交信息带上完整 marker：只有 libportable 或加固版本号变化时，浏览器版本号
+            # 是没变的，只写版本号会让人误以为上游发了新版。
+            git commit -m "Update ${{ steps.resolve.outputs.browser_display }} marker to ${{ steps.version-check.outputs.marker }}"
             git push
           } else {
             exit $LASTEXITCODE
