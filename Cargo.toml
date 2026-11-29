@@ -1,0 +1,14 @@
+# Gecko-Portable - Rust 构建引擎 workspace
+[workspace]
+resolver = "2"
+members = ["crates/gecko-builder"]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+license = "MIT"
+
+[profile.release]
+lto = "thin"
+strip = true
+codegen-units = 1

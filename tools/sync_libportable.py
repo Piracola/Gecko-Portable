@@ -22,6 +22,7 @@ import json
 import logging
 import os
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -77,6 +78,27 @@ def current_manifest() -> dict:
         return load_manifest(BIN_DIR)
     except BuildError:
         return {}
+
+
+def regenerate_golden() -> None:
+    """Recompute the Rust engine's golden record after ``bin/`` changed.
+
+    ``crates/gecko-builder/tests/fixtures/golden.json`` pins the SHA-256 of every
+    injection binary plus its import table; a sync invalidates all of it and
+    ``engine-ci`` would fail on the very next push. Regenerate it here so the
+    sync stays a one-step operation.
+    """
+    script = Path(__file__).resolve().parent / "regen_golden.py"
+    result = subprocess.run(
+        [sys.executable, str(script)],
+        cwd=str(BUILDER_ROOT),
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "").strip()
+        raise BuildError(f"Regenerating golden.json failed: {detail}")
+    logger.info("%s", result.stdout.strip())
 
 
 def write_github_output(**values: str) -> None:
@@ -182,6 +204,7 @@ def sync(tag: str | None, seven_z_path: str | None, workspace: Path) -> int:
     manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     logger.info("Wrote %s", manifest_path)
+    regenerate_golden()
     logger.info("Vendored libportable %s. Review the diff, then commit bin/.", release_tag)
     write_github_output(synced_tag=release_tag)
     return 0

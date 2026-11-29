@@ -1,11 +1,11 @@
-# 每周检查上游 libportable，发现新版本就自动同步 bin/ 并提交。
+# 每天检查上游 libportable，发现新版本就自动同步 bin/、提交并触发三个浏览器仓库重建。
 # 成品是否真的便携，仍由各浏览器仓库构建时的注入校验 + 无头实测把关。
 name: Sync libportable
 
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 2 * * 1'
+    - cron: '20 2 * * *'
 
 permissions:
   contents: write
@@ -46,12 +46,38 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add bin/
+          # bin/ 变了，Rust 引擎的对照记录也会变；不同步提交，engine-ci 的导入表对照会红。
+          if [ -f crates/gecko-builder/tests/fixtures/golden.json ]; then
+            git add crates/gecko-builder/tests/fixtures/golden.json
+          fi
           if git diff --cached --quiet; then
             echo "bin/ 无变化，跳过提交。"
           else
             git commit -m "chore: 同步 libportable 到 ${{ steps.check.outputs.latest_tag }}"
             git push
+            echo "pushed=true" >> "$GITHUB_OUTPUT"
           fi
+
+      # 子仓库的定时构建只在浏览器版本变化时才出包，光提交 bin/ 不会让新组件到达
+      # 用户；这里直接触发一次手动构建，让新包当天就出来。
+      # 需要 CHILD_REPO_TOKEN：对三个浏览器仓库有 Actions 写权限的 PAT。
+      - name: 触发三个浏览器仓库重新构建
+        if: steps.sync.outputs.pushed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.CHILD_REPO_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::缺少 CHILD_REPO_TOKEN，无法触发子仓库构建。bin/ 已同步并提交，新组件会在子仓库下次定时构建时生效。"
+            exit 1
+          fi
+          for target in "Firefox-Portable:Firefox-Portable-Package.yml" \
+                        "Floorp_portable:Floorp-Portable-package.yml" \
+                        "Zen-Portable:Zen-Portable-package.yml"; do
+            repo="${target%%:*}"
+            workflow="${target#*:}"
+            gh workflow run "$workflow" --repo "Piracola/$repo" --ref main
+            echo "已触发 Piracola/$repo/$workflow"
+          done
 
       - name: 关闭相关 issue
         if: steps.check.outputs.update_available == 'true'

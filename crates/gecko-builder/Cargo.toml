@@ -1,0 +1,24 @@
+[package]
+name = "gecko-builder"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Gecko-Portable build engine (Rust port of build.py)"
+
+[lib]
+name = "gecko_builder"
+path = "src/lib.rs"
+
+[[bin]]
+name = "gecko-builder"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+clap = { version = "4", features = ["derive"] }
+hex = "0.4"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"

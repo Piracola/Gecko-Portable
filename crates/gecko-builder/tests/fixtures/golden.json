@@ -1,0 +1,78 @@
+{
+  "pe_imports": {
+    "bin/portable64.dll": {
+      "sha256": "ec1e66399fb4b0ccdb08007ad6f0da502c6c62ccb9e97114c27ef8ba7d0aa68c",
+      "imports": [
+        "KERNEL32.dll",
+        "SHELL32.dll",
+        "SHLWAPI.dll",
+        "USER32.dll",
+        "ole32.dll",
+        "OLEAUT32.dll",
+        "VCRUNTIME140.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-time-l1-1-0.dll",
+        "api-ms-win-crt-filesystem-l1-1-0.dll",
+        "api-ms-win-crt-environment-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll"
+      ]
+    },
+    "bin/upcheck64.exe": {
+      "sha256": "74ac5e73dc18b0394c3674e820779380136c8414e5c588f78b40d021e841ef3f",
+      "imports": [
+        "GDI32.dll",
+        "SHLWAPI.dll",
+        "USER32.dll",
+        "ADVAPI32.dll",
+        "ole32.dll",
+        "COMCTL32.dll",
+        "SHELL32.dll",
+        "OLEAUT32.dll",
+        "WS2_32.dll",
+        "CRYPT32.dll",
+        "Normaliz.dll",
+        "WLDAP32.dll",
+        "Secur32.dll",
+        "bcrypt.dll",
+        "IPHLPAPI.DLL",
+        "KERNEL32.dll",
+        "VCRUNTIME140.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-time-l1-1-0.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-crt-filesystem-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-environment-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll"
+      ]
+    }
+  },
+  "launchers": {
+    "firefox": {
+      "text": "@echo off\r\nchcp 65001 >nul\r\nsetlocal\r\n\r\nset \"target=%~dp0Firefox\\firefox.exe\"\r\nset \"lnk=%~dp0Firefox.lnk\"\r\n\r\nif not exist \"%target%\" (\r\n    echo [错误] 未找到 %target%\r\n    pause & exit /b 1\r\n)\r\n\r\npowershell -NoP -EP Bypass -C \"$w=New-Object -ComObject WScript.Shell;$s=$w.CreateShortcut('%lnk%');$s.TargetPath='%target%';$s.WorkingDirectory='%~dp0Firefox';$s.Description='Firefox 便携版';$s.Save()\" 2>nul\r\n\r\nif %errorlevel% neq 0 (\r\n    echo [错误] 创建快捷方式失败\r\n    pause & exit /b 1\r\n)\r\n\r\necho [成功] 快捷方式已创建: %lnk%\r\n",
+      "sha256": "5ee05667604851ab5e7e4e35e7a41b652f1340801125a79dbab5f96736e31890",
+      "python_sha256": "c1fd9fb0463a91fdcad0c3d0e260e999491bccc070d6eb7c18cca7e3511345d9",
+      "python_extra_cr": 20
+    },
+    "floorp": {
+      "text": "@echo off\r\nchcp 65001 >nul\r\nsetlocal\r\n\r\nset \"target=%~dp0Floorp\\floorp.exe\"\r\nset \"lnk=%~dp0Floorp.lnk\"\r\n\r\nif not exist \"%target%\" (\r\n    echo [错误] 未找到 %target%\r\n    pause & exit /b 1\r\n)\r\n\r\npowershell -NoP -EP Bypass -C \"$w=New-Object -ComObject WScript.Shell;$s=$w.CreateShortcut('%lnk%');$s.TargetPath='%target%';$s.WorkingDirectory='%~dp0Floorp';$s.Description='Floorp 便携版';$s.Save()\" 2>nul\r\n\r\nif %errorlevel% neq 0 (\r\n    echo [错误] 创建快捷方式失败\r\n    pause & exit /b 1\r\n)\r\n\r\necho [成功] 快捷方式已创建: %lnk%\r\n",
+      "sha256": "87113ca6f5d2e699bfc2b8afee86c63b084928a468e6a9e9e90be656db8e14c0",
+      "python_sha256": "4a6091c5872679d3ea02eb691fbb88a7dccdabd0575e9b6fbce0f971b13f8248",
+      "python_extra_cr": 20
+    },
+    "zen": {
+      "text": "@echo off\r\nchcp 65001 >nul\r\nsetlocal\r\n\r\nset \"target=%~dp0Zen\\zen.exe\"\r\nset \"lnk=%~dp0Zen.lnk\"\r\n\r\nif not exist \"%target%\" (\r\n    echo [错误] 未找到 %target%\r\n    pause & exit /b 1\r\n)\r\n\r\npowershell -NoP -EP Bypass -C \"$w=New-Object -ComObject WScript.Shell;$s=$w.CreateShortcut('%lnk%');$s.TargetPath='%target%';$s.WorkingDirectory='%~dp0Zen';$s.Description='Zen 便携版';$s.Save()\" 2>nul\r\n\r\nif %errorlevel% neq 0 (\r\n    echo [错误] 创建快捷方式失败\r\n    pause & exit /b 1\r\n)\r\n\r\necho [成功] 快捷方式已创建: %lnk%\r\n",
+      "sha256": "d01233cc85755dcfb41b42e17eba8d493cbd6b9fdd58e2bce28ed6cbd2bc946f",
+      "python_sha256": "e116b5d90cfffab4bd6eca130928ce8a34f4b1192b4812137f73cfc1c9edf38d",
+      "python_extra_cr": 20
+    }
+  }
+}

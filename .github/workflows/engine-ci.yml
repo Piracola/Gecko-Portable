@@ -1,0 +1,63 @@
+# Rust 引擎自检：与 validate.yml（Python 路径）并存，等切换完成后再合并。
+# ubuntu 跑纯逻辑（1x 计费），windows 只做发布构建。
+name: Engine CI
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'crates/**'
+      - 'bin/**'
+      - 'tools/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/engine-ci.yml'
+  pull_request:
+    paths:
+      - 'crates/**'
+      - 'bin/**'
+      - 'tools/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/engine-ci.yml'
+
+concurrency:
+  group: engine-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: 格式
+        run: cargo fmt --all -- --check
+
+      - name: Lint
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: 对照测试
+        run: cargo test --locked
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      # 对照记录里的 PE 样本和默认启动器都是 Windows 行为，测试必须在 windows 上真跑一遍：
+      # 只在 ubuntu 跑过的话，行尾、路径大小写这类差异到了发布机上才会炸。
+      - name: 对照测试
+        run: cargo test --release --locked
+
+      - name: 发布构建
+        run: cargo build --release --locked
