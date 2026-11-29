@@ -1,0 +1,131 @@
+name: Watch upstream versions
+
+# 每日版本检查的唯一入口。三个浏览器仓库不再自带 schedule，只有 push / PR / 手动三个触发；
+# 上游有没有新版本，只在这里判一次。
+#
+# 判定用引擎的 `check` 子命令：它解析最新版、校验 bin/ 里的注入二进制，再和子仓库提交的
+# 出包记录（`last_version.txt`，内容是 `浏览器版本|便携化组件版本|加固版本`）比三个事实。
+# 判定结果只写进运行摘要，出包记录仍然只有子仓库在构建成功后写的那一份——多存一份就会
+# 多一处漂移。需要构建时，向子仓库派发 workflow_dispatch（子仓库把它当手动触发，一律重建）。
+#
+# 健壮性：每个浏览器一条独立矩阵分支，fail-fast 关闭。任一分支（拉记录、编译引擎、判定、
+# 派发）失败只废掉自己，另外两条照常跑完。
+
+on:
+  schedule:
+    # 一天两次：GitHub 的定时任务偶尔整次丢掉，多一次机会。
+    - cron: "0 6,18 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 只检查版本，不派发构建。
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watch-upstream
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        # browser 必须与 browsers.rs 的 BROWSERS 键一致；workflow 是子仓库里的文件名，
+        # 改子仓库工作流文件名时这里要同步。
+        include:
+          - browser: firefox
+            repository: Piracola/Firefox-Portable
+            workflow: Firefox-Portable-Package.yml
+          - browser: floorp
+            repository: Piracola/Floorp_portable
+            workflow: Floorp-Portable-package.yml
+          - browser: zen
+            repository: Piracola/Zen-Portable
+            workflow: Zen-Portable-package.yml
+    env:
+      CHILD: ${{ matrix.repository }}
+      BROWSER: ${{ matrix.browser }}
+      WORKFLOW: ${{ matrix.workflow }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      # 记录在子仓库里，优先用 PAT 读；拿不到时退回公开的 raw 地址（三个子仓库都是 public）。
+      # 两个都读不到说明这个仓库还没构建过，按「空记录」处理，判定结果自然是需要构建。
+      - name: Fetch the child build record
+        env:
+          GH_TOKEN: ${{ secrets.CHILD_REPO_TOKEN }}
+        run: |
+          if ! gh api "repos/$CHILD/contents/last_version.txt" \
+            -H 'Accept: application/vnd.github.raw' > marker.txt 2>/dev/null; then
+            echo "could not read $CHILD/last_version.txt; falling back to the public raw URL"
+            curl -fsSL "https://raw.githubusercontent.com/$CHILD/main/last_version.txt" -o marker.txt \
+              || : > marker.txt
+          fi
+          printf 'record for %s: %s\n' "$CHILD" "$(cat marker.txt)"
+
+      - name: Build engine
+        run: cargo build --release -p gecko-builder
+
+      # 事件名继承本工作流：定时跑按三个事实判，手动跑一律判为需要构建。
+      - name: Decide
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./target/release/gecko-builder check --browser "$BROWSER" --marker marker.txt
+
+      - name: Summarize
+        if: always()
+        env:
+          SHOULD_BUILD: ${{ steps.check.outputs.should_build }}
+          REASON: ${{ steps.check.outputs.build_reason }}
+          RESOLVED: ${{ steps.check.outputs.resolved_version }}
+          MARKER: ${{ steps.check.outputs.marker }}
+        run: |
+          {
+            echo "### $CHILD"
+            echo ""
+            echo "| 项 | 值 |"
+            echo "| --- | --- |"
+            echo "| 上游解析版本 | ${RESOLVED:-（未解析）} |"
+            echo "| 本次记录 | ${MARKER:-（无）} |"
+            echo "| 需要构建 | ${SHOULD_BUILD:-（未知）} |"
+            echo "| 判定原因 | ${REASON:-（未知）} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # 派发走 workflow_dispatch：子仓库把它当手动触发，一律重建并发版。
+      # 跨仓库派发用默认 GITHUB_TOKEN 不行（只有本仓库的权限），必须有能写子仓库
+      # Actions 的 PAT。缺了就明确报出来，别让它伪装成一次普通的派发失败。
+      - name: Check the dispatch token
+        if: steps.check.outputs.should_build == 'true' && inputs.dry_run != true
+        env:
+          TOKEN: ${{ secrets.CHILD_REPO_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "需要仓库 secret CHILD_REPO_TOKEN（对三个浏览器仓库有 Actions 写权限的 PAT）；没有它就无法派发 $CHILD。" >&2
+            exit 1
+          fi
+
+      - name: Dispatch child build
+        if: steps.check.outputs.should_build == 'true' && inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ secrets.CHILD_REPO_TOKEN }}
+        run: |
+          for attempt in 1 2 3; do
+            if gh workflow run "$WORKFLOW" --repo "$CHILD" --ref main; then
+              echo "dispatched $CHILD ($WORKFLOW)"
+              exit 0
+            fi
+            echo "dispatch attempt $attempt failed; retrying in 15s"
+            sleep 15
+          done
+          echo "could not dispatch $CHILD" >&2
+          exit 1

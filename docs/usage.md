@@ -18,12 +18,12 @@ python build.py --browser firefox --auto-version --check-only
 
 # 完整构建
 python build.py --browser firefox --auto-version `
-  --portable ..\Firefox-Portable\portable `
-  --launcher ..\Firefox-Portable\开始.bat
+  --portable "..\Firefox Portable\portable" `
+  --launcher "..\Firefox Portable\开始.bat"
 
 # 构建中文版 Firefox
 python build.py --browser firefox --auto-version --lang zh-CN `
-  --portable ..\Firefox-Portable\portable
+  --portable "..\Firefox Portable\portable"
 ```
 
 ## 参数说明
@@ -107,7 +107,7 @@ python tools/sync_libportable.py --check
 python tools/sync_libportable.py --tag v9.0.10
 ```
 
-自动同步后，各浏览器仓库的定时构建会在下次触发时用上新二进制；也可以手动触发一次，提前确认便携性校验通过。
+自动同步后，主仓库的每日检查（`watch-upstream.yml`）会发现「便携化组件版本」这一段变了，从而派发三个浏览器仓库重建；也可以手动触发一次，提前确认便携性校验通过。
 
 ## 构建产物
 
