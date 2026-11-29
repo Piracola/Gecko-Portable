@@ -291,6 +291,30 @@ fn browser_table_matches_the_python_engine() {
 }
 
 #[test]
+fn github_release_channels_match_the_python_engine() {
+    // 与 build.py 的 GITHUB_RELEASES 一致：仓库和资产名写错就解析不到安装包，
+    // 也拿不到 digest（Floorp / Zen 的安装包校验全靠它）。
+    let floorp = browsers::lookup("floorp").expect("floorp");
+    assert_eq!(
+        browsers::github_release(floorp),
+        Some((
+            "Floorp-Projects/Floorp",
+            "floorp-windows-x86_64.installer.exe"
+        ))
+    );
+    let zen = browsers::lookup("zen").expect("zen");
+    assert_eq!(
+        browsers::github_release(zen),
+        Some(("zen-browser/desktop", "zen.installer.exe"))
+    );
+    // Firefox 走 Mozilla 的 CDN，没有 GitHub 渠道。
+    assert_eq!(
+        browsers::github_release(browsers::lookup("firefox").unwrap()),
+        None
+    );
+}
+
+#[test]
 fn hardening_strips_app_update_tooling() {
     let dir = scratch("harden");
     fs::write(dir.join("updater.exe"), b"stub").expect("writing updater");

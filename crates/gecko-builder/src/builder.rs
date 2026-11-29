@@ -540,14 +540,17 @@ impl Builder {
 
     fn resolve_version_and_url(&mut self) -> Result<()> {
         if self.options.auto_version {
+            // 认浏览器名，不认「有没有 GitHub 渠道」：加第四个浏览器时漏配渠道要当场报错，
+            // 而不是悄悄拿 Firefox 的 CDN 地址去构建。
             let (version, url) = match self.browser.key {
                 "firefox" => self.resolve_firefox()?,
-                "floorp" => self.resolve_github_release(
-                    "Floorp-Projects/Floorp",
-                    "floorp-windows-x86_64.installer.exe",
-                )?,
-                "zen" => self.resolve_github_release("zen-browser/desktop", "zen.installer.exe")?,
-                other => bail!("Unsupported browser: {other}"),
+                _ => {
+                    let (repository, asset_name) = browsers::github_release(self.browser)
+                        .ok_or_else(|| {
+                            anyhow!("Browser {} has no GitHub release channel", self.browser.key)
+                        })?;
+                    self.resolve_github_release(repository, asset_name)?
+                }
             };
             self.version = Some(version);
             self.url = Some(url);
@@ -616,6 +619,51 @@ impl Builder {
         }
     }
 
+    /// 按版本回查 release，拿到这个安装包已公布的 digest。
+    ///
+    /// 工作流把 `--version/--url` 显式传进来（解析和构建分两步，避免两步之间上游发新版），
+    /// 那样走不到 auto-version 的解析路径，digest 就空着——Floorp / Zen 的安装包因此从来
+    /// 没被校验过。这里按 tag 再查一次，只取 digest，不改版本和地址。
+    ///
+    /// 查不到 tag、或者 release 里没有这个地址的 asset，直接报错：那说明版本号或渠道配置
+    /// 错了，和 Firefox「SHA512SUMS 里没有这一条」同一档。只有 asset 在、上游却没公布
+    /// digest 时才告警放行。
+    fn github_expected_digest(&self, version: &str, url: &str) -> Result<Option<(String, String)>> {
+        let Some((repository, _asset_name)) = browsers::github_release(self.browser) else {
+            bail!(
+                "Browser {} has no GitHub release channel; cannot verify the installer",
+                self.browser.key
+            );
+        };
+        let endpoint = format!("https://api.github.com/repos/{repository}/releases/tags/{version}");
+        let release = http::request_json(&endpoint)?;
+
+        let assets = release.get("assets").and_then(serde_json::Value::as_array);
+        for asset in assets.into_iter().flatten() {
+            let candidate = asset
+                .get("browser_download_url")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            if candidate != url {
+                continue;
+            }
+            return match http::asset_digest(asset) {
+                Some(digest) => Ok(Some(("sha256".to_string(), digest))),
+                None => {
+                    log::warn(format!(
+                        "Release asset for {version} has no published digest; integrity NOT verified"
+                    ));
+                    Ok(None)
+                }
+            };
+        }
+
+        bail!(
+            "Release {version} of {repository} has no asset at {url}. \
+             Check that --version matches the release tag and --url points at that release."
+        )
+    }
+
     fn verify_toolchain(&mut self) -> Result<()> {
         let verified = manifest::verify(
             &self.bin_dir,
@@ -641,6 +689,12 @@ impl Builder {
             let version = self.version.clone().unwrap_or_default();
             let digest = self.firefox_expected_digest(&version)?;
             self.expected_installer_digest = Some(digest);
+        } else if self.expected_installer_digest.is_none() {
+            // auto-version 那条路径在解析时已经把 digest 记下了；这里只管
+            // 「工作流显式给了 --version/--url」的情况。
+            if let (Some(version), Some(url)) = (self.version.clone(), self.url.clone()) {
+                self.expected_installer_digest = self.github_expected_digest(&version, &url)?;
+            }
         }
 
         let reusable = fs::metadata(&installer_path)

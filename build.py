@@ -115,6 +115,12 @@ BROWSERS: dict[str, dict] = {
 DEFAULT_FIREFOX_LANG = "en-US"
 DEFAULT_PROFILE_PATH = "../Profiles"
 
+# GitHub 发布渠道：仓库 + Windows 安装包资产名。Firefox 走 Mozilla 的 CDN，不在这里。
+GITHUB_RELEASES: dict[str, tuple[str, str]] = {
+    "floorp": ("Floorp-Projects/Floorp", "floorp-windows-x86_64.installer.exe"),
+    "zen": ("zen-browser/desktop", "zen.installer.exe"),
+}
+
 
 class BuildError(RuntimeError):
     """Raised for every expected failure mode, so main() can report it cleanly."""
@@ -428,19 +434,52 @@ class BrowserBuilder:
         available = ", ".join(asset.get("name", "?") for asset in data.get("assets", []))
         raise BuildError(f"Release asset {asset_name!r} not found. Available assets: {available}")
 
+    def _github_expected_digest(self, version: str, url: str) -> Optional[tuple[str, str]]:
+        """按版本回查 release，拿到这个安装包已公布的 digest。
+
+        `--version/--url` 是工作流传进来的（解析和构建分两步，避免两步之间上游发新版），
+        但那样走不到 auto-version 的解析路径，digest 就空着——Floorp / Zen 的安装包因此
+        从来没被校验过。这里按 tag 再查一次，只取 digest，不改版本和地址。
+
+        查不到 tag、或者 release 里没有这个地址的 asset，直接抛：那说明版本号或渠道配置错了，
+        和 Firefox「SHA512SUMS 里没有这一条」同一档，不该悄悄放过。只有 asset 在、上游却没
+        公布 digest 时才告警放行，日志里会留一条 integrity NOT verified。
+        """
+        repository, _asset_name = GITHUB_RELEASES[self.browser_name]
+        endpoint = f"https://api.github.com/repos/{repository}/releases/tags/{version}"
+        try:
+            data = request_json(endpoint)
+        except requests.RequestException as exc:
+            raise BuildError(
+                f"Could not look up release {version} of {repository}: {exc}. "
+                "Check that --version matches the release tag."
+            ) from exc
+
+        for asset in data.get("assets", []):
+            if asset.get("browser_download_url") != url:
+                continue
+            digest = asset.get("digest") or ""
+            if digest.startswith("sha256:"):
+                return "sha256", digest.split(":", 1)[1]
+            logger.warning(
+                "Release asset for %s has no published digest; integrity NOT verified", version
+            )
+            return None
+
+        raise BuildError(
+            f"Release {version} of {repository} has no asset at {url}. "
+            "Check that --version matches the release tag and --url points at that release."
+        )
+
     def resolve_version_and_url(self) -> None:
         if self.auto_version:
             if self.browser_name == "firefox":
                 self.version, self.url = self._resolve_firefox()
-            elif self.browser_name == "floorp":
+            else:
+                repository, asset_name = GITHUB_RELEASES[self.browser_name]
                 self.version, self.url = self._resolve_github_release_asset(
-                    "https://api.github.com/repos/Floorp-Projects/Floorp/releases/latest",
-                    "floorp-windows-x86_64.installer.exe",
-                )
-            elif self.browser_name == "zen":
-                self.version, self.url = self._resolve_github_release_asset(
-                    "https://api.github.com/repos/zen-browser/desktop/releases/latest",
-                    "zen.installer.exe",
+                    f"https://api.github.com/repos/{repository}/releases/latest",
+                    asset_name,
                 )
 
         if not self.version or not self.url:
@@ -509,6 +548,11 @@ class BrowserBuilder:
 
         if self.browser_name == "firefox" and self.version:
             self.expected_installer_digest = self._firefox_expected_digest(self.version)
+        elif self.browser_name in GITHUB_RELEASES and self.version and self.url:
+            # auto-version 那条路径在解析时已经把 digest 记下了；这里只管
+            # 「工作流显式给了 --version/--url」的情况。
+            if self.expected_installer_digest is None:
+                self.expected_installer_digest = self._github_expected_digest(self.version, self.url)
 
         if installer_path.exists() and installer_path.stat().st_size > 0:
             logger.info("Installer already present, reusing: %s", installer_path)

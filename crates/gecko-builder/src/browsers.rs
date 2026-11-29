@@ -68,6 +68,18 @@ pub fn lookup(key: &str) -> Result<&'static Browser> {
     }
 }
 
+/// GitHub 发布渠道：仓库 + Windows 安装包资产名。Firefox 走 Mozilla 的 CDN，不在这里。
+pub fn github_release(browser: &Browser) -> Option<(&'static str, &'static str)> {
+    match browser.key {
+        "floorp" => Some((
+            "Floorp-Projects/Floorp",
+            "floorp-windows-x86_64.installer.exe",
+        )),
+        "zen" => Some(("zen-browser/desktop", "zen.installer.exe")),
+        _ => None,
+    }
+}
+
 pub fn is_blocked_config_file(name: &str) -> bool {
     CONFIG_COPY_BLOCKLIST
         .iter()
