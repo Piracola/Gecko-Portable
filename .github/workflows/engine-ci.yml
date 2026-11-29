@@ -46,6 +46,10 @@ jobs:
         run: cargo test --locked
 
       # 三个浏览器的版本解析都还能用吗？改坏了当次就红，不用等到第二天定时任务。
+      # 用 debug 构建就够：这一步只验证解析和校验逻辑，不测性能。
+      - name: 构建引擎（debug）
+        run: cargo build --locked -p gecko-builder
+
       - name: 三个浏览器的版本解析
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -53,7 +57,7 @@ jobs:
           : > empty-marker.txt
           for browser in firefox floorp zen; do
             echo "::group::$browser"
-            ./target/release/gecko-builder check --browser "$browser" --marker empty-marker.txt
+            ./target/debug/gecko-builder check --browser "$browser" --marker empty-marker.txt
             echo "::endgroup::"
           done
 
